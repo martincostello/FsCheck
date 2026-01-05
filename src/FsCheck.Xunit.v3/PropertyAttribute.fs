@@ -42,6 +42,7 @@ type internal PropertyConfig =
       EndSize        : Option<int>
       Verbose        : Option<bool>
       QuietOnSuccess : Option<bool>
+      OutputSeed     : Option<bool>
       Arbitrary      : Type[] }
 
 [<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
@@ -61,6 +62,7 @@ module internal PropertyConfig =
           EndSize        = None
           Verbose        = None
           QuietOnSuccess = None
+          OutputSeed     = None
           Arbitrary      = [||] }
 
     let combine extra original =
@@ -72,6 +74,7 @@ module internal PropertyConfig =
           EndSize        = extra.EndSize        |> orElse original.EndSize
           Verbose        = extra.Verbose        |> orElse original.Verbose
           QuietOnSuccess = extra.QuietOnSuccess |> orElse original.QuietOnSuccess
+          OutputSeed     = extra.OutputSeed     |> orElse original.OutputSeed
           Arbitrary      = Array.append extra.Arbitrary original.Arbitrary }
 
     let parseReplay (str: string) =
@@ -99,6 +102,7 @@ module internal PropertyConfig =
               .WithStartSize(propertyConfig.StartSize |> orDefault Config.Default.StartSize)
               .WithEndSize(propertyConfig.EndSize |> orDefault Config.Default.EndSize)
               .WithQuietOnSuccess(propertyConfig.QuietOnSuccess |> orDefault Config.Default.QuietOnSuccess)
+              .WithOutputSeed(propertyConfig.OutputSeed |> orDefault Config.Default.OutputSeed)
               .WithArbitrary(Seq.toList propertyConfig.Arbitrary)
               .WithRunner(XunitRunner())
               .WithEvery(
@@ -129,6 +133,7 @@ type public PropertyAttribute() =
     let mutable verbose = false
     let mutable arbitrary = [||]
     let mutable quietOnSuccess = false
+    let mutable outputSeed = false
     
     ///If set, the seed to use to start testing. Allows reproduction of previous runs. You can just paste
     ///the tuple from the output window, e.g. 12344,12312 or (123,123).
@@ -158,6 +163,9 @@ type public PropertyAttribute() =
     ///FsCheck will suppress output in the case of a passing test. This setting doesn't affect the behaviour in case of
     ///test failures.
     member _.QuietOnSuccess with get() = quietOnSuccess and set(v) = quietOnSuccess <- v; config <- {config with QuietOnSuccess = Some v}
+    ///If set, outputs the random seed used for the test. This can be useful for reproducing test runs.
+    ///The default is false.
+    member _.OutputSeed with get() = outputSeed and set(v) = outputSeed <- v; config <- {config with OutputSeed = Some v}
 
     member internal _.Config = config
 

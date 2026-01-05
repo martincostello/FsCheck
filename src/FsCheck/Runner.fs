@@ -16,6 +16,8 @@ type TestData =
 type TestResult = 
     | Passed of TestData
                 * bool(*suppress output*)
+                * bool(*output seed*)
+                * Rnd (*initial seed for test run*)
     | Failed of TestData 
                 * list<obj>(*the original arguments that produced the failed test*)
                 * list<obj>(*the shrunk arguments that produce a failed test*)
@@ -24,6 +26,8 @@ type TestResult =
                 * Rnd (*the seed used for generation of arguments that falsified test*)
                 * int (*the size used for generation of arguments that falsified test*)
     | Exhausted of TestData
+                * bool(*output seed*)
+                * Rnd (*initial seed for test run*)
 
 ///For implementing your own test runner.
 type IRunner =
@@ -53,6 +57,7 @@ type Config = private Config of
                 StartSize         : int
                 EndSize           : int
                 QuietOnSuccess    : bool
+                OutputSeed        : bool
                 Every             : int -> list<obj> -> string
                 EveryShrink       : list<obj> -> string 
                 ArbMap            : IArbMap
@@ -76,6 +81,8 @@ type Config = private Config of
                 member this.EndSize = this.Values.EndSize
                 ///If set, suppresses the output from the test if the test is successful.
                 member this.QuietOnSuccess = this.Values.QuietOnSuccess
+                ///If set, outputs the random seed used for each test.
+                member this.OutputSeed = this.Values.OutputSeed
                 ///What to print when new arguments args are generated in test n
                 member this.Every = this.Values.Every
                 ///What to print every time a counter-example is successfully shrunk
@@ -110,6 +117,9 @@ type Config = private Config of
                 ///Returns a new Config with specified QuietOnSuccess
                 member this.WithQuietOnSuccess quietOnSuccess =
                     {|this.Values with QuietOnSuccess = quietOnSuccess|} |> Config
+                ///Returns a new Config with specified OutputSeed
+                member this.WithOutputSeed outputSeed =
+                    {|this.Values with OutputSeed = outputSeed|} |> Config
                 ///Returns a new Config with specified Every function
                 member this.WithEvery every =
                     {|this.Values with Every = every|} |> Config
@@ -402,9 +412,9 @@ module Runner =
         let testResult =
             let testData = { NumberOfTests = ntest; NumberOfShrinks = nshrinks; Stamps = table; Labels = Set.empty }
             match testStep with
-                | Run ({ Outcome = Outcome.Passed },_,_) -> TestResult.Passed (testData, config.QuietOnSuccess)
+                | Run ({ Outcome = Outcome.Passed },_,_) -> TestResult.Passed (testData, config.QuietOnSuccess, config.OutputSeed, originalSeed)
                 | Run ({ Outcome = Outcome.Failed _ } as result,_,_) -> TestResult.Failed ({ testData with Labels=result.Labels }, origArgs, result.Arguments, result.Outcome, originalSeed, lastSeed, lastSize)
-                | Run ({ Outcome = Outcome.Rejected },_,_) -> TestResult.Exhausted testData
+                | Run ({ Outcome = Outcome.Rejected },_,_) -> TestResult.Exhausted (testData, config.OutputSeed, originalSeed)
                 | Shrink result -> TestResult.Failed ({ testData with Labels=result.Labels }, origArgs, result.Arguments, result.Outcome, originalSeed, lastSeed, lastSize)
                 | Stop -> invalidArg "testStep" "Cannot be Stop."
         config.Runner.OnFinished(config.Name,testResult)
@@ -519,18 +529,18 @@ module Runner =
         let stampsToString s = s |> Seq.map entry |> Seq.toList |> display
         let name = if String.IsNullOrEmpty(name) then String.Empty else (name+"-")
         match testResult with
-        | TestResult.Passed (data, suppressOutput) ->
+        | TestResult.Passed (data, suppressOutput, outputSeed, originalSeed) ->
             if suppressOutput then ""
-            else sprintf "%sOk, passed %i test%s%s"
-                    name data.NumberOfTests (pluralize data.NumberOfTests) (data.Stamps |> stampsToString)
+            else sprintf "%sOk, passed %i test%s%s%s"
+                    name data.NumberOfTests (pluralize data.NumberOfTests) (data.Stamps |> stampsToString) (outputSeed |> function true -> sprintf " with seed (%A)" originalSeed | false -> String.Empty)
         | TestResult.Failed (data, originalArgs, args, Outcome.Failed exc, originalSeed, lastSeed, lastSize) -> 
             onFailureToString name data originalArgs args originalSeed lastSeed lastSize
             + sprintf "with exception:%s%A%s" newline exc newline
         | TestResult.Failed (data, originalArgs, args, _, originalSeed, lastSeed, lastSize) -> 
             onFailureToString name data originalArgs args originalSeed lastSeed lastSize
-        | TestResult.Exhausted data -> 
-            sprintf "%sArguments exhausted after %i test%s%s" 
-                name data.NumberOfTests (pluralize data.NumberOfTests) (data.Stamps |> stampsToString )
+        | TestResult.Exhausted (data, outputSeed, originalSeed) -> 
+            sprintf "%sArguments exhausted after %i test%s%s%s" 
+                name data.NumberOfTests (pluralize data.NumberOfTests) (outputSeed |> function true -> sprintf " with seed (%A)" originalSeed | false -> String.Empty) (data.Stamps |> stampsToString )
 
     let onArgumentsToString n args = 
         sprintf "%i:%s%s%s" n newline (argumentsToString args) newline
@@ -620,6 +630,7 @@ type Config with
                StartSize     = 1
                EndSize       = 100
                QuietOnSuccess = false
+               OutputSeed    = false
                Every         = fun _ _ -> String.Empty
                EveryShrink   = fun _ -> String.Empty
                ArbMap        = ArbMap.defaults
@@ -629,6 +640,7 @@ type Config with
     ///The verbose configuration prints each generated argument.
     static member Verbose = 
         Config.Quick
+                .WithOutputSeed(true)
                 .WithEvery(fun n args -> sprintf "%i:%s%s%s" n Environment.NewLine (argumentsToString args) Environment.NewLine)
                 .WithEveryShrink(fun args -> sprintf "shrink:%s%s%s" Environment.NewLine (argumentsToString args) Environment.NewLine)
 
